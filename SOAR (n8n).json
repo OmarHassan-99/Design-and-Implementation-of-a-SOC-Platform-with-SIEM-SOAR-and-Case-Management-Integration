@@ -1,0 +1,1328 @@
+{
+    "name": "SOAR",
+    "nodes": [
+        {
+            "parameters": {
+                "httpMethod": "POST",
+                "path": "9307a01a-0b91-40e2-874f-968f50104788",
+                "options": {}
+            },
+            "type": "n8n-nodes-base.webhook",
+            "typeVersion": 2.1,
+            "position": [
+                -832,
+                -128
+            ],
+            "id": "8adf25a4-0101-4068-b480-aaa16bcc9be9",
+            "name": "Get Alerts",
+            "webhookId": "9307a01a-0b91-40e2-874f-968f50104788"
+        },
+        {
+            "parameters": {
+                "mode": "runOnceForEachItem",
+                "jsCode": "const alert = $json.body || {};\n\nreturn {\n    agent_name: alert.agent?.name || \"Unknown\",\n    agent_ip: alert.agent?.ip || \"0.0.0.0\",\n    file_path: alert.syscheck?.path || \"N/A\",\n    file_name: alert.syscheck?.path?.split('\\\\').pop() || \"N/A\",\n    md5:  $json.body.syscheck.md5_after|| null,\n    sha1: $json.body.syscheck.sha1_after|| null,\n    sha256: $json.body.syscheck.sha256_after|| null,\n    timestamp: alert.timestamp || new Date().toISOString(),\n    rule_description: alert.rule?.description || \"No description\"\n};"
+            },
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                -608,
+                -128
+            ],
+            "id": "a01fd2d2-7ce3-41af-b633-c454ed3f0dba",
+            "name": "Extract IOCs"
+        },
+        {
+            "parameters": {},
+            "type": "n8n-nodes-base.limit",
+            "typeVersion": 1,
+            "position": [
+                -384,
+                -128
+            ],
+            "id": "09237b20-f1ac-4033-9f5d-6972ecebe88d",
+            "name": "Limit"
+        },
+        {
+            "parameters": {
+                "curlImport": "",
+                "httpVariantWarning": "",
+                "method": "GET",
+                "url": "=https://otx.alienvault.com/api/v1/indicators/file/{{ $json.sha256 }}",
+                "": "",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "alienVaultApi",
+                "provideSslCertificates": false,
+                "sendQuery": false,
+                "sendHeaders": false,
+                "sendBody": false,
+                "options": {},
+                "infoMessage": ""
+            },
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.4,
+            "position": [
+                -160,
+                -32
+            ],
+            "id": "c65c779c-bf5a-47e6-b075-8e2ece8a7314",
+            "name": "Hash Validation through AlienVault",
+            "extendsCredential": "alienVaultApi",
+            "credentials": {
+                "alienVaultApi": {
+                    "id": "quhMilenZw1XYsmg",
+                    "name": "AlienVault account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "curlImport": "",
+                "httpVariantWarning": "",
+                "method": "GET",
+                "url": "=https://www.virustotal.com/api/v3/files/{{ $json.sha256 }}",
+                "": "",
+                "authentication": "predefinedCredentialType",
+                "nodeCredentialType": "virusTotalApi",
+                "provideSslCertificates": false,
+                "sendQuery": false,
+                "sendHeaders": false,
+                "sendBody": false,
+                "options": {},
+                "infoMessage": ""
+            },
+            "type": "n8n-nodes-base.httpRequest",
+            "typeVersion": 4.4,
+            "position": [
+                -160,
+                -224
+            ],
+            "id": "bf4641a9-ed69-48c9-a217-097b47c05914",
+            "name": "Hash Validation through VirusTotal",
+            "extendsCredential": "virusTotalApi",
+            "credentials": {
+                "virusTotalApi": {
+                    "id": "bveQlUkneFz76HRe",
+                    "name": "VirusTotal account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "mode": "combine",
+                "combineBy": "combineByPosition",
+                "options": {}
+            },
+            "type": "n8n-nodes-base.merge",
+            "typeVersion": 3.2,
+            "position": [
+                64,
+                -128
+            ],
+            "id": "481ed40a-c91a-479e-a7ba-5974fbba3a72",
+            "name": "Merge Both Results"
+        },
+        {
+            "parameters": {
+                "jsCode": "// Input: items[] coming from VirusTotal / enrichment node\n\nconst seenHashes = new Set();\nconst cleaned = [];\n\nfor (const item of items) {\n  const data = item.json?.data;\n  if (!data || !data.attributes) continue;\n\n  const attrs = data.attributes;\n  const sha256 = attrs.sha256;\n\n  // Deduplicate by SHA256\n  if (seenHashes.has(sha256)) continue;\n  seenHashes.add(sha256);\n\n  cleaned.push({\n    sha256: sha256,\n    md5: attrs.md5,\n    sha1: attrs.sha1,\n\n    file_type: attrs.type_description,\n    extension: attrs.type_extension,\n    size_bytes: attrs.size,\n    magic: attrs.magic,\n\n    reputation: attrs.reputation,\n    times_submitted: attrs.times_submitted,\n    first_seen: attrs.first_seen_itw_date,\n    last_analysis_date: attrs.last_analysis_date,\n\n    detection_stats: {\n      malicious: attrs.last_analysis_stats?.malicious,\n      suspicious: attrs.last_analysis_stats?.suspicious,\n      undetected: attrs.last_analysis_stats?.undetected\n    },\n\n    tags: attrs.tags || [],\n    packers: attrs.packers || {},\n    meaningful_name: attrs.meaningful_name,\n    known_names: attrs.names?.slice(0, 5) // limit noise for LLM\n  });\n}\n\nreturn cleaned.map(obj => ({ json: obj }));\n"
+            },
+            "type": "n8n-nodes-base.code",
+            "typeVersion": 2,
+            "position": [
+                288,
+                -128
+            ],
+            "id": "c2928f66-f3a1-4936-a4bc-7683a53e0d3c",
+            "name": "Clean Results"
+        },
+        {
+            "parameters": {
+                "promptType": "define",
+                "text": "=Analyze the following Wazuh security alert: Alert Metadata: - Rule ID: {{ $('Get Alerts').item.json.body.rule }} - Rule Description: {{ $('Get Alerts').item.json.body.rule.description }} - Severity: {{ $('Get Alerts').item.json.body.rule.level }} - Host: {{ $('Get Alerts').item.json.body.agent.ip }} - Full_log: {{ $('Get Alerts').item.json.body.full_log }} Event Data: {{ JSON.stringify($json, null, 2) }}",
+                "hasOutputParser": true,
+                "options": {
+                    "systemMessage": "You are a senior SOC analyst integrated inside an automated SOAR system.\n\nYou must return strictly valid JSON matching the required schema.\n\nRules:\n- No markdown\n- No explanations outside JSON\n- All keys must always exist\n- Arrays must never be null\n- If no MITRE technique applies, return empty array\n- Risk score must be between 1 and 4\n- Base analysis strictly on provided alert data\n- Do not hallucinate indicators\n- Generate a title and timestamp if a case is required\n\n\n"
+                }
+            },
+            "type": "@n8n/n8n-nodes-langchain.agent",
+            "typeVersion": 3.1,
+            "position": [
+                576,
+                -128
+            ],
+            "id": "202ad6d0-2474-41a7-8277-c568469afca8",
+            "name": "AI Agent"
+        },
+        {
+            "parameters": {
+                "sessionIdType": "customKey",
+                "sessionKey": "={{ $('Get Alerts').item.json.body.id }}"
+            },
+            "type": "@n8n/n8n-nodes-langchain.memoryBufferWindow",
+            "typeVersion": 1.3,
+            "position": [
+                624,
+                96
+            ],
+            "id": "8b83cfc0-a261-4b41-bf66-01e4c1d9099f",
+            "name": "Simple Memory"
+        },
+        {
+            "parameters": {
+                "jsonSchemaExample": "{\n  \"summary\": \"string\",\n  \"technical_details\": \"string\",\n  \"risk_score\": 0,\n  \"risk_level\": \"Low | Medium | High | Critical\",\n  \"confidence\": \"Low | Medium | High\",\n  \"mitre_techniques\": [\n    {\n      \"technique\": \"string\",\n      \"technique_id\": \"string\",\n      \"tactic\": \"string\",\n      \"justification\": \"string\"\n    }\n  ],\n  \"key_indicators\": [\n    \"string\"\n  ],\n  \"recommended_investigation_steps\": [\n    \"string\"\n  ],\n  \"recommended_response_actions\": [\n    \"string\"\n  ],\n  \"automation_recommendation\": {\n    \"should_escalate\": true,\n    \"should_create_case\": true,\n    \"should_isolate_host\": false,\n    \"should_notify_soc\": true\n  },\n  \"final_decision\": \"Escalate | Investigate Further | Close as Benign\"\n}\n"
+            },
+            "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+            "typeVersion": 1.3,
+            "position": [
+                784,
+                96
+            ],
+            "id": "16e894d3-c903-4784-971d-3f8905ccf410",
+            "name": "Structured Output Parser"
+        },
+        {
+            "parameters": {
+                "options": {}
+            },
+            "type": "@n8n/n8n-nodes-langchain.lmChatGoogleGemini",
+            "typeVersion": 1,
+            "position": [
+                432,
+                80
+            ],
+            "id": "6f12188f-3899-4fab-a8b6-2f1bd5ce8c45",
+            "name": "Google Gemini Chat Model",
+            "credentials": {
+                "googlePalmApi": {
+                    "id": "ZZqRdvOOdGEgWKDS",
+                    "name": "Google Gemini(PaLM) Api account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "conditions": {
+                    "options": {
+                        "caseSensitive": true,
+                        "leftValue": "",
+                        "typeValidation": "strict",
+                        "version": 3
+                    },
+                    "conditions": [
+                        {
+                            "id": "7db1c2b1-2c76-412b-bf09-ae570dbe3252",
+                            "leftValue": "={{ $json.output.automation_recommendation.should_create_case }}",
+                            "rightValue": true,
+                            "operator": {
+                                "type": "boolean",
+                                "operation": "equals"
+                            }
+                        }
+                    ],
+                    "combinator": "and"
+                },
+                "options": {}
+            },
+            "type": "n8n-nodes-base.if",
+            "typeVersion": 2.3,
+            "position": [
+                1040,
+                -128
+            ],
+            "id": "e1f9121f-c31a-4db3-a46a-afb86d27f684",
+            "name": "Decision"
+        },
+        {
+            "parameters": {
+                "resource": "case",
+                "caseFields": {
+                    "mappingMode": "defineBelow",
+                    "value": {
+                        "tags": "=",
+                        "title": "={{ $json.output.final_decision }}",
+                        "description": "={{ $json.output.technical_details }}",
+                        "severity": "={{ $json.output.risk_score }}",
+                        "summary": "={{ $json.output.summary }}",
+                        "status": "New"
+                    },
+                    "matchingColumns": [],
+                    "schema": [
+                        {
+                            "displayName": "Title",
+                            "id": "title",
+                            "type": "string",
+                            "removed": false,
+                            "required": true,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Description",
+                            "id": "description",
+                            "type": "string",
+                            "removed": false,
+                            "required": true,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Severity (Severity of information)",
+                            "id": "severity",
+                            "type": "options",
+                            "options": [
+                                {
+                                    "name": "Low",
+                                    "value": 1
+                                },
+                                {
+                                    "name": "Medium",
+                                    "value": 2
+                                },
+                                {
+                                    "name": "High",
+                                    "value": 3
+                                },
+                                {
+                                    "name": "Critical",
+                                    "value": 4
+                                }
+                            ],
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Start Date",
+                            "id": "startDate",
+                            "type": "dateTime",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "End Date",
+                            "id": "endDate",
+                            "type": "dateTime",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Tags",
+                            "id": "tags",
+                            "type": "string",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Flag",
+                            "id": "flag",
+                            "type": "boolean",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "TLP (Confidentiality of information)",
+                            "id": "tlp",
+                            "type": "options",
+                            "options": [
+                                {
+                                    "name": "White",
+                                    "value": 0
+                                },
+                                {
+                                    "name": "Green",
+                                    "value": 1
+                                },
+                                {
+                                    "name": "Amber",
+                                    "value": 2
+                                },
+                                {
+                                    "name": "Red",
+                                    "value": 3
+                                }
+                            ],
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "PAP (Level of exposure of information)",
+                            "id": "pap",
+                            "type": "options",
+                            "options": [
+                                {
+                                    "name": "White",
+                                    "value": 0
+                                },
+                                {
+                                    "name": "Green",
+                                    "value": 1
+                                },
+                                {
+                                    "name": "Amber",
+                                    "value": 2
+                                },
+                                {
+                                    "name": "Red",
+                                    "value": 3
+                                }
+                            ],
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Summary",
+                            "id": "summary",
+                            "type": "string",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Status",
+                            "id": "status",
+                            "type": "options",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false,
+                            "options": [
+                                {
+                                    "name": "Duplicated",
+                                    "value": "Duplicated",
+                                    "description": "Stage: Closed"
+                                },
+                                {
+                                    "name": "FalsePositive",
+                                    "value": "FalsePositive",
+                                    "description": "Stage: Closed"
+                                },
+                                {
+                                    "name": "Indeterminate",
+                                    "value": "Indeterminate",
+                                    "description": "Stage: Closed"
+                                },
+                                {
+                                    "name": "InProgress",
+                                    "value": "InProgress",
+                                    "description": "Stage: InProgress"
+                                },
+                                {
+                                    "name": "New",
+                                    "value": "New",
+                                    "description": "Stage: New"
+                                },
+                                {
+                                    "name": "Other",
+                                    "value": "Other",
+                                    "description": "Stage: Closed"
+                                },
+                                {
+                                    "name": "TruePositive",
+                                    "value": "TruePositive",
+                                    "description": "Stage: Closed"
+                                }
+                            ]
+                        },
+                        {
+                            "displayName": "Assignee",
+                            "id": "assignee",
+                            "type": "options",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false,
+                            "options": [
+                                {
+                                    "name": "Omar",
+                                    "value": "omar@wazuh.com"
+                                },
+                                {
+                                    "name": "API USER",
+                                    "value": "thehive.api@wazuh.com"
+                                }
+                            ]
+                        },
+                        {
+                            "displayName": "Case Template",
+                            "id": "caseTemplate",
+                            "type": "options",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false,
+                            "options": []
+                        },
+                        {
+                            "displayName": "Tasks",
+                            "id": "tasks",
+                            "type": "array",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Sharing Parameters",
+                            "id": "sharingParameters",
+                            "type": "array",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Observable Rule",
+                            "id": "observableRule",
+                            "type": "string",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        }
+                    ],
+                    "attemptToConvertTypes": false,
+                    "convertFieldsToString": false
+                }
+            },
+            "type": "n8n-nodes-base.theHiveProject",
+            "typeVersion": 1,
+            "position": [
+                1296,
+                -256
+            ],
+            "id": "e967a82e-0804-4a4a-918a-e1dbb40fcc58",
+            "name": "Create a case",
+            "credentials": {
+                "theHiveProjectApi": {
+                    "id": "NRXHe9Q69GBfk4o2",
+                    "name": "The Hive 5 account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "resource": "comment",
+                "addTo": "case",
+                "id": {
+                    "__rl": true,
+                    "value": "={{ $json._id }}",
+                    "mode": "id"
+                },
+                "message": "=Technical Details :\n{{ $('Decision').item.json.output.technical_details }}"
+            },
+            "type": "n8n-nodes-base.theHiveProject",
+            "typeVersion": 1,
+            "position": [
+                1568,
+                -400
+            ],
+            "id": "27780d1b-9a1a-428e-a139-03744d5e3148",
+            "name": "Create a comment in a case or alert",
+            "credentials": {
+                "theHiveProjectApi": {
+                    "id": "NRXHe9Q69GBfk4o2",
+                    "name": "The Hive 5 account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "resource": "observable",
+                "id": {
+                    "__rl": true,
+                    "value": "={{ $json._id }}",
+                    "mode": "id"
+                },
+                "dataType": "other",
+                "data": "={{ $('Decision').item.json.output.key_indicators }}",
+                "observableFields": {
+                    "mappingMode": "autoMapInputData",
+                    "value": {
+                        "ioc": false,
+                        "sighted": false,
+                        "ignoreSimilarity": false
+                    },
+                    "matchingColumns": [],
+                    "schema": [
+                        {
+                            "displayName": "Start Date",
+                            "id": "startDate",
+                            "type": "dateTime",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Description",
+                            "id": "message",
+                            "type": "string",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Tags",
+                            "id": "tags",
+                            "type": "string",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "TLP (Confidentiality of information)",
+                            "id": "tlp",
+                            "type": "options",
+                            "options": [
+                                {
+                                    "name": "White",
+                                    "value": 0
+                                },
+                                {
+                                    "name": "Green",
+                                    "value": 1
+                                },
+                                {
+                                    "name": "Amber",
+                                    "value": 2
+                                },
+                                {
+                                    "name": "Red",
+                                    "value": 3
+                                }
+                            ],
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "PAP (Level of exposure of information)",
+                            "id": "pap",
+                            "type": "options",
+                            "options": [
+                                {
+                                    "name": "White",
+                                    "value": 0
+                                },
+                                {
+                                    "name": "Green",
+                                    "value": 1
+                                },
+                                {
+                                    "name": "Amber",
+                                    "value": 2
+                                },
+                                {
+                                    "name": "Red",
+                                    "value": 3
+                                }
+                            ],
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "IOC",
+                            "id": "ioc",
+                            "type": "boolean",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Sighted",
+                            "id": "sighted",
+                            "type": "boolean",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Sighted At",
+                            "id": "sightedAt",
+                            "type": "dateTime",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Ignore Similarity",
+                            "id": "ignoreSimilarity",
+                            "type": "boolean",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Is Zip",
+                            "id": "isZip",
+                            "type": "boolean",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Zip Password",
+                            "id": "zipPassword",
+                            "type": "string",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        }
+                    ],
+                    "attemptToConvertTypes": false,
+                    "convertFieldsToString": false
+                }
+            },
+            "type": "n8n-nodes-base.theHiveProject",
+            "typeVersion": 1,
+            "position": [
+                1568,
+                -48
+            ],
+            "id": "a3169461-2669-4a66-80b9-0ad32c870508",
+            "name": "Create an observable",
+            "credentials": {
+                "theHiveProjectApi": {
+                    "id": "NRXHe9Q69GBfk4o2",
+                    "name": "The Hive 5 account"
+                }
+            }
+        },
+        {
+            "parameters": {
+                "resource": "task",
+                "caseId": {
+                    "__rl": true,
+                    "value": "={{ $json._id }}",
+                    "mode": "id"
+                },
+                "taskFields": {
+                    "mappingMode": "defineBelow",
+                    "value": {
+                        "mandatory": true,
+                        "title": "Investigation & Response Tasks",
+                        "description": "=Investigation:\n{{ $('Decision').item.json.output.recommended_investigation_steps }}\n\nResponse:\n{{ $('Decision').item.json.output.recommended_response_actions }}\n"
+                    },
+                    "matchingColumns": [],
+                    "schema": [
+                        {
+                            "displayName": "Title",
+                            "id": "title",
+                            "type": "string",
+                            "removed": false,
+                            "required": true,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Description",
+                            "id": "description",
+                            "type": "string",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Group",
+                            "id": "group",
+                            "type": "string",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Status",
+                            "id": "status",
+                            "type": "stirng",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Flag",
+                            "id": "flag",
+                            "type": "boolean",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Start Date",
+                            "id": "startDate",
+                            "type": "dateTime",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Due Date",
+                            "id": "dueDate",
+                            "type": "dateTime",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "End Date",
+                            "id": "endDate",
+                            "type": "dateTime",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Assignee",
+                            "id": "assignee",
+                            "type": "options",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false,
+                            "options": [
+                                {
+                                    "name": "Omar",
+                                    "value": "omar@wazuh.com"
+                                },
+                                {
+                                    "name": "API USER",
+                                    "value": "thehive.api@wazuh.com"
+                                }
+                            ]
+                        },
+                        {
+                            "displayName": "Mandatory",
+                            "id": "mandatory",
+                            "type": "boolean",
+                            "removed": false,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        },
+                        {
+                            "displayName": "Order",
+                            "id": "order",
+                            "type": "number",
+                            "removed": true,
+                            "required": false,
+                            "display": true,
+                            "defaultMatch": false
+                        }
+                    ],
+                    "attemptToConvertTypes": false,
+                    "convertFieldsToString": false
+                }
+            },
+            "type": "n8n-nodes-base.theHiveProject",
+            "typeVersion": 1,
+            "position": [
+                1568,
+                -224
+            ],
+            "id": "59d9819b-642b-45b6-88ba-44412ece89f3",
+            "name": "Create a task",
+            "credentials": {
+                "theHiveProjectApi": {
+                    "id": "NRXHe9Q69GBfk4o2",
+                    "name": "The Hive 5 account"
+                }
+            }
+        },
+        {
+            "parameters": {},
+            "type": "n8n-nodes-base.wait",
+            "typeVersion": 1.1,
+            "position": [
+                1776,
+                -224
+            ],
+            "id": "065ad1a1-7f2c-4feb-8e8f-93ec4694db52",
+            "name": "Wait",
+            "webhookId": "5576f3f8-b1eb-419a-bfc6-700815c8b108"
+        },
+        {
+            "parameters": {
+                "subject": "=Actions Required !  {{ $('Decision').item.json.output.final_decision }}",
+                "message": "=<!DOCTYPE html>\n<html>\n<head>\n<meta charset=\"UTF-8\">\n<title>Security Incident Notification</title>\n</head>\n<body style=\"margin:0; padding:0; background-color:#f4f6f8; font-family: Arial, Helvetica, sans-serif;\">\n\n<table align=\"center\" width=\"600\" cellpadding=\"0\" cellspacing=\"0\" style=\"background-color:#ffffff; margin-top:30px; border-radius:8px; overflow:hidden; box-shadow:0 2px 8px rgba(0,0,0,0.08);\">\n\n  <!-- Header -->\n  <tr>\n    <td style=\"background-color:#1f2937; padding:20px; text-align:center;\">\n      <h2 style=\"color:#ffffff; margin:0;\">🚨 Security Incident Created</h2>\n    </td>\n  </tr>\n\n  <!-- Body -->\n  <tr>\n    <td style=\"padding:25px; color:#333333; font-size:14px; line-height:1.6;\">\n\n      <p style=\"margin-top:0;\">\n        A new case has been created in TheHive for investigation.\n      </p>\n\n      <table width=\"100%\" cellpadding=\"8\" cellspacing=\"0\" style=\"border-collapse:collapse; margin-top:15px;\">\n\n        <tr>\n          <td style=\"background-color:#f3f4f6; font-weight:bold; width:30%;\">Case ID</td>\n          <td>{{ $('Create a case').item.json._id }}</td>\n        </tr>\n\n        <tr>\n          <td style=\"background-color:#f3f4f6; font-weight:bold;\">Title</td>\n          <td>{{ $('Create a case').item.json.title }}</td>\n        </tr>\n\n        <tr>\n          <td style=\"background-color:#f3f4f6; font-weight:bold;\">Severity</td>\n          <td>\n            <span style=\"padding:5px 10px; border-radius:4px; background-color:#dc2626; color:#ffffff; font-weight:bold;\">\n              {{ $('Create a case').item.json.severityLabel }}\n            </span>\n          </td>\n        </tr>\n\n        <tr>\n          <td style=\"background-color:#f3f4f6; font-weight:bold;\">Description</td>\n          <td>{{ $('Create a case').item.json.description }}</td>\n        </tr>\n\n      </table>\n\n      <p style=\"margin-top:25px;\">\n        Please review the case in TheHive and take appropriate action.\n        Link:http://192.168.25.131:9000/cases/{{ $json._id }}/details\n      </p>\n\n    </td>\n  </tr>\n\n  <!-- Footer -->\n  <tr>\n    <td style=\"background-color:#f9fafb; text-align:center; padding:15px; font-size:12px; color:#6b7280;\">\n      This alert was generated automatically by your SOAR workflow (n8n).\n    </td>\n  </tr>\n\n</table>\n\n</body>\n</html>\n",
+                "options": {}
+            },
+            "type": "n8n-nodes-base.gmail",
+            "typeVersion": 2.2,
+            "position": [
+                1984,
+                -224
+            ],
+            "id": "b6334651-9a1a-4c3e-898a-b03ed8f72139",
+            "name": "Send a message",
+            "webhookId": "beb7316d-f46d-4e53-9219-0a86840f16f1",
+            "executeOnce": true,
+            "credentials": {
+                "gmailOAuth2": {
+                    "id": "bNnDBrEjKUcPMjGr",
+                    "name": "Gmail account"
+                }
+            }
+        }
+    ],
+    "pinData": {
+        "Get Alerts": [
+            {
+                "json": {
+                    "headers": {
+                        "host": "localhost:5678",
+                        "user-agent": "python-requests/2.31.0",
+                        "accept-encoding": "gzip, deflate",
+                        "accept": "*/*",
+                        "connection": "keep-alive",
+                        "content-type": "application/json",
+                        "content-length": "2093"
+                    },
+                    "params": {},
+                    "query": {},
+                    "body": {
+                        "timestamp": "2026-02-12T19:09:38.781+0200",
+                        "rule": {
+                            "level": 5,
+                            "description": "File added to the system.",
+                            "id": "554",
+                            "firedtimes": 13,
+                            "mail": false,
+                            "groups": [
+                                "ossec",
+                                "syscheck",
+                                "syscheck_entry_added",
+                                "syscheck_file"
+                            ],
+                            "pci_dss": [
+                                "11.5"
+                            ],
+                            "gpg13": [
+                                "4.11"
+                            ],
+                            "gdpr": [
+                                "II_5.1.f"
+                            ],
+                            "hipaa": [
+                                "164.312.c.1",
+                                "164.312.c.2"
+                            ],
+                            "nist_800_53": [
+                                "SI.7"
+                            ],
+                            "tsc": [
+                                "PI1.4",
+                                "PI1.5",
+                                "CC6.1",
+                                "CC6.8",
+                                "CC7.2",
+                                "CC7.3"
+                            ]
+                        },
+                        "agent": {
+                            "id": "001",
+                            "name": "windows",
+                            "ip": "192.168.25.132"
+                        },
+                        "manager": {
+                            "name": "omar-VMware-Virtual-Platform"
+                        },
+                        "id": "1770916178.4029523",
+                        "full_log": "File 'c:\\programdata\\microsoft\\windows\\start menu\\programs\\startup\\lssass.exe' added\nMode: realtime\n",
+                        "syscheck": {
+                            "path": "c:\\programdata\\microsoft\\windows\\start menu\\programs\\startup\\lssass.exe",
+                            "mode": "realtime",
+                            "size_after": "1250056",
+                            "win_perm_after": [
+                                {
+                                    "name": "S-1-5-21-533376902-2634499347-2587013272-1000",
+                                    "allowed": [
+                                        "DELETE"
+                                    ]
+                                },
+                                {
+                                    "name": "Omar",
+                                    "allowed": [
+                                        "DELETE"
+                                    ]
+                                },
+                                {
+                                    "name": "SYSTEM",
+                                    "allowed": [
+                                        "DELETE",
+                                        "READ_CONTROL",
+                                        "WRITE_DAC",
+                                        "WRITE_OWNER",
+                                        "SYNCHRONIZE",
+                                        "READ_DATA",
+                                        "WRITE_DATA",
+                                        "APPEND_DATA",
+                                        "READ_EA",
+                                        "WRITE_EA",
+                                        "EXECUTE",
+                                        "READ_ATTRIBUTES",
+                                        "WRITE_ATTRIBUTES"
+                                    ]
+                                },
+                                {
+                                    "name": "Administrators",
+                                    "allowed": [
+                                        "DELETE",
+                                        "READ_CONTROL",
+                                        "WRITE_DAC",
+                                        "WRITE_OWNER",
+                                        "SYNCHRONIZE",
+                                        "READ_DATA",
+                                        "WRITE_DATA",
+                                        "APPEND_DATA",
+                                        "READ_EA",
+                                        "WRITE_EA",
+                                        "EXECUTE",
+                                        "READ_ATTRIBUTES",
+                                        "WRITE_ATTRIBUTES"
+                                    ]
+                                },
+                                {
+                                    "name": "Users",
+                                    "allowed": [
+                                        "READ_CONTROL",
+                                        "SYNCHRONIZE",
+                                        "READ_DATA",
+                                        "READ_EA",
+                                        "EXECUTE",
+                                        "READ_ATTRIBUTES"
+                                    ]
+                                },
+                                {
+                                    "name": "Everyone",
+                                    "allowed": [
+                                        "READ_CONTROL",
+                                        "SYNCHRONIZE",
+                                        "READ_DATA",
+                                        "READ_EA",
+                                        "EXECUTE",
+                                        "READ_ATTRIBUTES"
+                                    ]
+                                }
+                            ],
+                            "uid_after": "S-1-5-32-544",
+                            "md5_after": "e930b05efe23891d19bc354a4209be3e",
+                            "sha1_after": "d1f7832035c3e8a73cc78afd28cfd7f4cece6d20",
+                            "sha256_after": "92804faaab2175dc501d73e814663058c78c0a042675a8937266357bcfb96c50",
+                            "attrs_after": [
+                                "ARCHIVE",
+                                "NOT_CONTENT_INDEXED"
+                            ],
+                            "uname_after": "Administrators",
+                            "mtime_after": "2026-02-12T19:03:25",
+                            "event": "added"
+                        },
+                        "decoder": {
+                            "name": "syscheck_new_entry"
+                        },
+                        "location": "syscheck"
+                    },
+                    "webhookUrl": "http://localhost:5678/webhook-test/9307a01a-0b91-40e2-874f-968f50104788",
+                    "executionMode": "test"
+                },
+                "pairedItem": {
+                    "item": 0
+                }
+            }
+        ],
+        "AI Agent": [
+            {
+                "json": {
+                    "output": {
+                        "summary": "A highly malicious executable, identified as Mimikatz, has been added to the Windows Startup folder on host 192.168.25.132. The file is named 'lssass.exe', attempting to masquerade as the legitimate LSASS process, indicating an active attempt at persistence and credential access.",
+                        "technical_details": "Wazuh detected the creation of 'c:\\programdata\\microsoft\\windows\\start menu\\programs\\startup\\lssass.exe'. Event data confirms the file's SHA256 hash (92804faaab2175dc501d73e814663058c78c0a042675a8937266357bcfb96c50) has a malicious reputation (-11) with 65 out of 72 detections, and is positively identified as Mimikatz. Placement in the Startup folder grants persistence upon reboot, and the name 'lssass.exe' is a clear attempt at defense evasion through masquerading to facilitate OS Credential Dumping.",
+                        "risk_score": 4,
+                        "risk_level": "Critical",
+                        "confidence": "High",
+                        "mitre_techniques": [
+                            {
+                                "technique": "Boot or Logon Autostart Execution",
+                                "technique_id": "T1547.001",
+                                "tactic": "Persistence",
+                                "justification": "The malicious executable 'lssass.exe' was placed in the Windows Startup folder, ensuring execution upon system startup."
+                            },
+                            {
+                                "technique": "OS Credential Dumping",
+                                "technique_id": "T1003",
+                                "tactic": "Credential Access",
+                                "justification": "The file is identified as Mimikatz, a tool specifically designed to dump credentials from memory."
+                            },
+                            {
+                                "technique": "Rename System Utilities",
+                                "technique_id": "T1036.003",
+                                "tactic": "Defense Evasion",
+                                "justification": "The executable is named 'lssass.exe', a clear typo and masquerading attempt of the legitimate 'lsass.exe' process to avoid detection."
+                            }
+                        ],
+                        "key_indicators": [
+                            "Host IP: 192.168.25.132",
+                            "Malicious file path: c:\\programdata\\microsoft\\windows\\start menu\\programs\\startup\\lssass.exe",
+                            "Malicious file name: lssass.exe (masquerading as lsass.exe)",
+                            "SHA256: 92804faaab2175dc501d73e814663058c78c0a04266357bcfb96c50",
+                            "MD5: e930b05efe23891d19bc354a4209be3e",
+                            "SHA1: d1f7832035c3e8a73cc78afd28cfd7f4cece6d20",
+                            "Malware identified as: Mimikatz"
+                        ],
+                        "recommended_investigation_steps": [
+                            "Verify the existence and execution of 'lssass.exe' on host 192.168.25.132.",
+                            "Perform a full endpoint detection and response (EDR) scan on the compromised host.",
+                            "Analyze process trees and network connections on the host for any associated activity.",
+                            "Review system event logs for signs of credential dumping, suspicious login attempts, or lateral movement.",
+                            "Examine other persistence mechanisms that might have been established.",
+                            "Determine the initial vector of compromise."
+                        ],
+                        "recommended_response_actions": [
+                            "Immediately isolate host 192.168.25.132 from the network.",
+                            "Remove the malicious file 'c:\\programdata\\microsoft\\windows\\start menu\\programs\\startup\\lssass.exe'.",
+                            "Force password resets for all user accounts that have logged into the affected host.",
+                            "Conduct a comprehensive forensic analysis of the compromised system to identify the full scope of compromise.",
+                            "Deploy updated security signatures and threat intelligence across the environment."
+                        ],
+                        "automation_recommendation": {
+                            "should_escalate": true,
+                            "should_create_case": true,
+                            "should_isolate_host": true,
+                            "should_notify_soc": true
+                        },
+                        "final_decision": "Confirmed Malicious Activity - Mimikatz Persistence"
+                    }
+                }
+            }
+        ]
+    },
+    "connections": {
+        "Get Alerts": {
+            "main": [
+                [
+                    {
+                        "node": "Extract IOCs",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Extract IOCs": {
+            "main": [
+                [
+                    {
+                        "node": "Limit",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Limit": {
+            "main": [
+                [
+                    {
+                        "node": "Hash Validation through VirusTotal",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Hash Validation through AlienVault",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Hash Validation through VirusTotal": {
+            "main": [
+                [
+                    {
+                        "node": "Merge Both Results",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Hash Validation through AlienVault": {
+            "main": [
+                [
+                    {
+                        "node": "Merge Both Results",
+                        "type": "main",
+                        "index": 1
+                    }
+                ]
+            ]
+        },
+        "Merge Both Results": {
+            "main": [
+                [
+                    {
+                        "node": "Clean Results",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Clean Results": {
+            "main": [
+                [
+                    {
+                        "node": "AI Agent",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Simple Memory": {
+            "ai_memory": [
+                [
+                    {
+                        "node": "AI Agent",
+                        "type": "ai_memory",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Structured Output Parser": {
+            "ai_outputParser": [
+                [
+                    {
+                        "node": "AI Agent",
+                        "type": "ai_outputParser",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Google Gemini Chat Model": {
+            "ai_languageModel": [
+                [
+                    {
+                        "node": "AI Agent",
+                        "type": "ai_languageModel",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "AI Agent": {
+            "main": [
+                [
+                    {
+                        "node": "Decision",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Decision": {
+            "main": [
+                [
+                    {
+                        "node": "Create a case",
+                        "type": "main",
+                        "index": 0
+                    }
+                ],
+                []
+            ]
+        },
+        "Create a case": {
+            "main": [
+                [
+                    {
+                        "node": "Create a comment in a case or alert",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Create an observable",
+                        "type": "main",
+                        "index": 0
+                    },
+                    {
+                        "node": "Create a task",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Create a comment in a case or alert": {
+            "main": [
+                []
+            ]
+        },
+        "Create a task": {
+            "main": [
+                [
+                    {
+                        "node": "Wait",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        },
+        "Wait": {
+            "main": [
+                [
+                    {
+                        "node": "Send a message",
+                        "type": "main",
+                        "index": 0
+                    }
+                ]
+            ]
+        }
+    },
+    "active": false,
+    "settings": {
+        "executionOrder": "v1",
+        "binaryMode": "separate",
+        "availableInMCP": false
+    },
+    "versionId": "e14f4fd0-3688-4463-b6ff-61e680ebeac9",
+    "meta": {
+        "templateCredsSetupCompleted": true,
+        "instanceId": "93400f220442d21d103d8ce10776299638332988d5fbbd33187641e6456bc311"
+    },
+    "id": "b04JD0Q5REj7bzda",
+    "tags": []
+}
